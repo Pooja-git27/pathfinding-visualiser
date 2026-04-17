@@ -2,7 +2,7 @@
 
 An interactive browser-based tool that visualises how graph traversal algorithms explore a grid and find the shortest path between two points — built with zero dependencies using the HTML5 Canvas API.
 
-**[Live Demo →](https://Pooja-git27.github.io/pathfinding-visualiser/pathfinding_visualiser.html)**
+**[Live Demo →](https://Pooja-git27.github.io/pathfinding_visualiser/pathfinding_visualiser.html)**
 
 ---
 
