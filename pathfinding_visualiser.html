@@ -1,0 +1,328 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"/>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;700;800&display=swap');
+
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0a0f;
+  --surface:#13131a;
+  --border:#1e1e2e;
+  --accent:#00ffc8;
+  --accent2:#7c3aed;
+  --accent3:#f59e0b;
+  --text:#e2e8f0;
+  --muted:#4a5568;
+  --cell:22px;
+}
+body{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:16px;user-select:none}
+
+h1{font-size:22px;font-weight:800;letter-spacing:-.5px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:2px}
+.subtitle{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);margin-bottom:14px;letter-spacing:.08em}
+
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center;justify-content:center}
+.btn{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;padding:7px 14px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;transition:all .15s;letter-spacing:.04em}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.active{background:var(--accent);color:#000;border-color:var(--accent)}
+.btn.run{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.btn.run:hover{opacity:.85}
+.btn.clear{border-color:#ef4444;color:#ef4444}
+.btn.clear:hover{background:#ef4444;color:#fff}
+
+.algo-select{font-family:'JetBrains Mono',monospace;font-size:11px;padding:7px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.algo-select:focus{outline:none;border-color:var(--accent)}
+
+.legend{display:flex;gap:12px;margin-bottom:10px;flex-wrap:wrap;justify-content:center}
+.leg-item{display:flex;align-items:center;gap:5px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted)}
+.leg-dot{width:12px;height:12px;border-radius:3px;flex-shrink:0}
+
+#grid-wrap{border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:0 0 40px rgba(0,255,200,.07)}
+canvas{display:block;cursor:crosshair}
+
+.stats{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);margin-top:10px;display:flex;gap:20px;flex-wrap:wrap;justify-content:center}
+.stat-val{color:var(--accent);font-weight:600}
+
+.mode-indicator{font-family:'JetBrains Mono',monospace;font-size:10px;padding:4px 10px;border-radius:4px;background:var(--surface);border:1px solid var(--border);color:var(--accent);margin-bottom:6px}
+</style>
+</head>
+<body>
+<h1>Pathfinding Visualiser</h1>
+<div class="subtitle">// dijkstra · a-star · bfs · dfs — interactive grid</div>
+
+<div class="controls">
+  <select class="algo-select" id="algoSel">
+    <option value="dijkstra">Dijkstra's</option>
+    <option value="astar">A* Search</option>
+    <option value="bfs">BFS</option>
+    <option value="dfs">DFS</option>
+  </select>
+  <button class="btn active" id="modeWall" onclick="setMode('wall')">✦ Draw Wall</button>
+  <button class="btn" id="modeStart" onclick="setMode('start')">◉ Set Start</button>
+  <button class="btn" id="modeEnd" onclick="setMode('end')">◎ Set End</button>
+  <button class="btn run" onclick="runAlgo()">▶ Run</button>
+  <button class="btn clear" onclick="clearGrid()">✕ Clear</button>
+  <button class="btn" onclick="generateMaze()">⊞ Maze</button>
+</div>
+
+<div class="mode-indicator" id="modeLabel">mode: draw walls</div>
+
+<div class="legend">
+  <div class="leg-item"><div class="leg-dot" style="background:#00ffc8"></div>start</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#7c3aed"></div>end</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#1e293b"></div>wall</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#0e4f8a"></div>visited</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#f59e0b"></div>path</div>
+</div>
+
+<div id="grid-wrap"><canvas id="c"></canvas></div>
+
+<div class="stats">
+  <span>nodes visited: <span class="stat-val" id="sVisited">—</span></span>
+  <span>path length: <span class="stat-val" id="sPath">—</span></span>
+  <span>algorithm: <span class="stat-val" id="sAlgo">—</span></span>
+  <span>time: <span class="stat-val" id="sTime">—</span></span>
+</div>
+
+<script>
+const COLS=38,ROWS=22,CS=22;
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+canvas.width=COLS*CS;canvas.height=ROWS*CS;
+
+const EMPTY=0,WALL=1,START=2,END=3,VISITED=4,PATH=5,FRONTIER=6;
+let grid=[],startNode={r:5,c:5},endNode={r:16,c:32},mode='wall',mouseDown=false,running=false;
+
+function initGrid(){
+  grid=[];
+  for(let r=0;r<ROWS;r++){grid.push([]);for(let c=0;c<COLS;c++)grid[r].push(EMPTY);}
+  grid[startNode.r][startNode.c]=START;
+  grid[endNode.r][endNode.c]=END;
+}
+
+function cellColor(t){
+  switch(t){
+    case EMPTY:return'#0d0d14';
+    case WALL:return'#1a1a2e';
+    case START:return'#00ffc8';
+    case END:return'#7c3aed';
+    case VISITED:return'#0e3a5c';
+    case PATH:return'#f59e0b';
+    case FRONTIER:return'#164e63';
+    default:return'#0d0d14';
+  }
+}
+
+function draw(){
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const t=grid[r][c];
+    ctx.fillStyle=cellColor(t);
+    ctx.fillRect(c*CS+1,r*CS+1,CS-2,CS-2);
+    if(t===EMPTY){ctx.fillStyle='#111120';ctx.fillRect(c*CS+1,r*CS+1,CS-2,CS-2);}
+  }
+  // draw start/end glow
+  ctx.shadowColor='#00ffc8';ctx.shadowBlur=12;
+  ctx.fillStyle='#00ffc8';
+  ctx.fillRect(startNode.c*CS+4,startNode.r*CS+4,CS-8,CS-8);
+  ctx.shadowColor='#7c3aed';ctx.shadowBlur=12;
+  ctx.fillStyle='#7c3aed';
+  ctx.fillRect(endNode.c*CS+4,endNode.r*CS+4,CS-8,CS-8);
+  ctx.shadowBlur=0;
+}
+
+function getCell(e){
+  const rect=canvas.getBoundingClientRect();
+  const x=e.clientX-rect.left,y=e.clientY-rect.top;
+  return{r:Math.floor(y/CS),c:Math.floor(x/CS)};
+}
+
+function setMode(m){
+  mode=m;
+  ['modeWall','modeStart','modeEnd'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  document.getElementById(m==='wall'?'modeWall':m==='start'?'modeStart':'modeEnd').classList.add('active');
+  document.getElementById('modeLabel').textContent=`mode: ${m==='wall'?'draw walls':m==='start'?'set start':'set end'}`;
+}
+
+function handleCell(e){
+  const {r,c}=getCell(e);
+  if(r<0||r>=ROWS||c<0||c>=COLS)return;
+  if(mode==='wall'){
+    if(grid[r][c]!==START&&grid[r][c]!==END)
+      grid[r][c]=grid[r][c]===WALL?EMPTY:WALL;
+  }else if(mode==='start'){
+    grid[startNode.r][startNode.c]=EMPTY;
+    startNode={r,c};grid[r][c]=START;
+  }else{
+    grid[endNode.r][endNode.c]=EMPTY;
+    endNode={r,c};grid[r][c]=END;
+  }
+  draw();
+}
+
+canvas.addEventListener('mousedown',e=>{mouseDown=true;handleCell(e);});
+canvas.addEventListener('mousemove',e=>{if(mouseDown&&mode==='wall')handleCell(e);});
+canvas.addEventListener('mouseup',()=>mouseDown=false);
+
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+
+async function animateVisit(r,c,delay=12){
+  if(grid[r][c]!==START&&grid[r][c]!==END){grid[r][c]=VISITED;}
+  draw();await sleep(delay);
+}
+async function animateFrontier(r,c,delay=8){
+  if(grid[r][c]!==START&&grid[r][c]!==END){grid[r][c]=FRONTIER;}
+  draw();await sleep(delay);
+}
+
+function neighbors(r,c){
+  const dirs=[[0,1],[1,0],[0,-1],[-1,0]];
+  return dirs.map(([dr,dc])=>[r+dr,c+dc]).filter(([nr,nc])=>nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&grid[nr][nc]!==WALL);
+}
+
+async function runAlgo(){
+  if(running)return;running=true;
+  // reset visited/path
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)
+    if(grid[r][c]===VISITED||grid[r][c]===PATH||grid[r][c]===FRONTIER)grid[r][c]=EMPTY;
+  draw();
+  const algo=document.getElementById('algoSel').value;
+  document.getElementById('sAlgo').textContent=algo;
+  document.getElementById('sVisited').textContent='...';
+  document.getElementById('sPath').textContent='...';
+  const t0=performance.now();
+  let result;
+  if(algo==='dijkstra')result=await dijkstra();
+  else if(algo==='astar')result=await astar();
+  else if(algo==='bfs')result=await bfs();
+  else result=await dfs();
+  const t1=performance.now();
+  document.getElementById('sTime').textContent=`${(t1-t0).toFixed(0)}ms`;
+  if(result){
+    document.getElementById('sVisited').textContent=result.visited;
+    document.getElementById('sPath').textContent=result.path;
+  }else{
+    document.getElementById('sVisited').textContent='no path';
+    document.getElementById('sPath').textContent='—';
+  }
+  running=false;
+}
+
+async function tracePath(prev){
+  let cur=`${endNode.r},${endNode.c}`,len=0;
+  const path=[];
+  while(cur){path.push(cur);cur=prev[cur];}
+  path.reverse();
+  for(const key of path){
+    const [r,c]=key.split(',').map(Number);
+    if(grid[r][c]!==START&&grid[r][c]!==END){grid[r][c]=PATH;}
+    draw();await sleep(30);len++;
+  }
+  return len;
+}
+
+async function dijkstra(){
+  const dist={},prev={},visited=new Set();
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)dist[`${r},${c}`]=Infinity;
+  const sk=`${startNode.r},${startNode.c}`;dist[sk]=0;
+  const pq=[[0,startNode.r,startNode.c]];
+  let visitCount=0;
+  while(pq.length){
+    pq.sort((a,b)=>a[0]-b[0]);
+    const[d,r,c]=pq.shift();
+    const key=`${r},${c}`;
+    if(visited.has(key))continue;
+    visited.add(key);visitCount++;
+    await animateVisit(r,c,8);
+    if(r===endNode.r&&c===endNode.c){const p=await tracePath(prev);return{visited:visitCount,path:p};}
+    for(const[nr,nc]of neighbors(r,c)){
+      const nk=`${nr},${nc}`;
+      if(visited.has(nk))continue;
+      const nd=d+1;
+      if(nd<dist[nk]){dist[nk]=nd;prev[nk]=key;pq.push([nd,nr,nc]);}
+    }
+  }
+  return null;
+}
+
+function heuristic(r,c){return Math.abs(r-endNode.r)+Math.abs(c-endNode.c);}
+
+async function astar(){
+  const g={},prev={},closed=new Set();
+  const sk=`${startNode.r},${startNode.c}`;g[sk]=0;
+  const open=[[heuristic(startNode.r,startNode.c),startNode.r,startNode.c]];
+  let visitCount=0;
+  while(open.length){
+    open.sort((a,b)=>a[0]-b[0]);
+    const[,r,c]=open.shift();
+    const key=`${r},${c}`;
+    if(closed.has(key))continue;
+    closed.add(key);visitCount++;
+    await animateVisit(r,c,8);
+    if(r===endNode.r&&c===endNode.c){const p=await tracePath(prev);return{visited:visitCount,path:p};}
+    for(const[nr,nc]of neighbors(r,c)){
+      const nk=`${nr},${nc}`;
+      if(closed.has(nk))continue;
+      const ng=(g[key]||0)+1;
+      if(g[nk]===undefined||ng<g[nk]){g[nk]=ng;prev[nk]=key;open.push([ng+heuristic(nr,nc),nr,nc]);}
+    }
+  }
+  return null;
+}
+
+async function bfs(){
+  const queue=[[startNode.r,startNode.c]],visited=new Set(),prev={};
+  visited.add(`${startNode.r},${startNode.c}`);
+  let visitCount=0;
+  while(queue.length){
+    const[r,c]=queue.shift();visitCount++;
+    await animateVisit(r,c,10);
+    if(r===endNode.r&&c===endNode.c){const p=await tracePath(prev);return{visited:visitCount,path:p};}
+    for(const[nr,nc]of neighbors(r,c)){
+      const nk=`${nr},${nc}`;
+      if(!visited.has(nk)){visited.add(nk);prev[nk]=`${r},${c}`;queue.push([nr,nc]);}
+    }
+  }
+  return null;
+}
+
+async function dfs(){
+  const stack=[[startNode.r,startNode.c]],visited=new Set(),prev={};
+  let visitCount=0;
+  while(stack.length){
+    const[r,c]=stack.pop();
+    const key=`${r},${c}`;
+    if(visited.has(key))continue;
+    visited.add(key);visitCount++;
+    await animateVisit(r,c,6);
+    if(r===endNode.r&&c===endNode.c){const p=await tracePath(prev);return{visited:visitCount,path:p};}
+    for(const[nr,nc]of neighbors(r,c)){
+      const nk=`${nr},${nc}`;
+      if(!visited.has(nk)){prev[nk]=key;stack.push([nr,nc]);}
+    }
+  }
+  return null;
+}
+
+function generateMaze(){
+  if(running)return;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)
+    if(grid[r][c]!==START&&grid[r][c]!==END)
+      grid[r][c]=Math.random()<0.3?WALL:EMPTY;
+  draw();
+}
+
+function clearGrid(){
+  if(running)return;
+  initGrid();draw();
+  document.getElementById('sVisited').textContent='—';
+  document.getElementById('sPath').textContent='—';
+  document.getElementById('sAlgo').textContent='—';
+  document.getElementById('sTime').textContent='—';
+}
+
+initGrid();draw();
+</script>
+</body>
+</html>
